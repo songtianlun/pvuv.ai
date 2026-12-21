@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, rm, writeFile, readFile } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, writeFile, readFile, readdir } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFile } from "node:child_process";
@@ -186,3 +187,39 @@ test("ledger-free imports accept retained partitions or no raw data and reject i
     await assert.rejects(readFile(target), { code: "ENOENT" });
   }
 }));
+
+test("migrations succeed when retention already dropped events_202607 and repair retained partitions", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pvuv-dropped-part-"));
+  const db = connect(join(dir, "test.sqlite"));
+  try {
+    await db.exec(`
+      CREATE TABLE d1_migrations(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT UNIQUE,applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
+      CREATE TABLE pvuv_migration_checksums(name TEXT PRIMARY KEY,checksum TEXT NOT NULL);
+    `);
+    const names = (await readdir("migrations")).filter((n) => n.endsWith(".sql")).sort();
+    for (const name of names) {
+      if (name === "0021_pointer_interaction.sql") continue;
+      const sql = await readFile(`migrations/${name}`, "utf8");
+      await db.exec(sql);
+      await db.run("INSERT INTO d1_migrations(name) VALUES(?)", [name]);
+      await db.run("INSERT INTO pvuv_migration_checksums(name,checksum) VALUES(?,?)", [
+        name,
+        createHash("sha256").update(sql).digest("hex"),
+      ]);
+    }
+    // Simulate retention having dropped the initial partition while a newer
+    // monthly partition predating 0021_pointer_interaction.sql is still retained.
+    await db.exec("ALTER TABLE events_202607 RENAME TO events_202612;");
+    await migrate(db);
+    await migrate(db);
+    assert.equal((await db.all("SELECT name FROM d1_migrations")).length, names.length);
+    assert.equal(await db.prepare("SELECT name FROM sqlite_master WHERE name='events_202607'").first(), null);
+    const sessionCols = (await db.all<{ name: string }>("PRAGMA table_info(sessions)")).map((c) => c.name);
+    const retainedCols = (await db.all<{ name: string }>("PRAGMA table_info(events_202612)")).map((c) => c.name);
+    assert.ok(sessionCols.includes("had_pointer"), "sessions should gain had_pointer");
+    assert.ok(retainedCols.includes("had_pointer"), "retained partition should gain had_pointer");
+  } finally {
+    await db.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
