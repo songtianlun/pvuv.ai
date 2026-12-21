@@ -48,7 +48,7 @@ after(async () => {
 test("business flow using original D1 SQL on persistent SQLite", async (t) => {
   await migrate(db);
   await migrate(db);
-  assert.equal((await db.all("SELECT name FROM d1_migrations")).length, 21);
+  assert.equal((await db.all("SELECT name FROM d1_migrations")).length, 22);
   await db.run(
     "INSERT INTO users(user_id,email,created_at) VALUES('admin','admin@example.test',?)",
     [now],
@@ -143,6 +143,7 @@ test("business flow using original D1 SQL on persistent SQLite", async (t) => {
           sid: "session1",
           d: 18000,
           hi: 1,
+          hp: 1,
           ts: now + 1,
         },
       ];
@@ -164,10 +165,10 @@ test("business flow using original D1 SQL on persistent SQLite", async (t) => {
       assert.equal(await consume(db), 0);
       assert.deepEqual(
         await db.all(
-          "SELECT pageviews,events_count,duration_ms,is_bounce FROM sessions WHERE site_id=?",
+          "SELECT pageviews,events_count,duration_ms,had_pointer,is_bounce FROM sessions WHERE site_id=?",
           [site],
         ),
-        [{ pageviews: 2, events_count: 4, duration_ms: 18000, is_bounce: 0 }],
+        [{ pageviews: 2, events_count: 4, duration_ms: 18000, had_pointer: 1, is_bounce: 0 }],
       );
       assert.equal((await db.all("SELECT * FROM identities")).length, 1);
     },
@@ -258,6 +259,7 @@ test("business flow using original D1 SQL on persistent SQLite", async (t) => {
   });
   await t.test("discovery and ranking", async () => {
     await get("sites");
+    await get("sites/summary");
     await get("ranking");
   });
   await t.test("hourly rollup is repeatable", async () => {
@@ -301,6 +303,7 @@ test("business flow using original D1 SQL on persistent SQLite", async (t) => {
       "/api/auth/providers",
       "/api/me",
       "/api/sites",
+      "/api/sites/summary",
       "/api/tokens",
       "/api/storage",
       "/api/diagnostics",

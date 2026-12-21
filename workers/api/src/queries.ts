@@ -360,6 +360,119 @@ function hybridSplit(period: Period): { hasPast: boolean; pastStart: string; pas
 }
 
 // ---------------------------------------------------------------------------
+// GET /sites/summary — one row per site for the site LIST.
+//
+// The list used to call /overview once per site, and overview() is a fully-live
+// raw scan of the whole period. With a dozen sites that is a dozen concurrent
+// whole-period scans, and one busy site (261k pageviews in a day) makes the
+// whole grid sit on "…" for a long time.
+//
+// Two things fix it. Completed days come from rollup_site_daily, which the
+// hourly job already maintains — no raw scan at all. And every site is
+// aggregated in ONE pass per partition instead of one query per site.
+//
+// The `site_id IN (…)` predicate is not a filter so much as a plan hint: the
+// partitions are indexed on (site_id, ts), so a ts-only window cannot use the
+// index and degenerates into a full partition scan.
+//
+// Sites are grouped by timezone, because "today" is a site-local day and a
+// deployment can hold sites in different zones. In practice that is one group.
+//
+// uv is exact for a single-day period and a per-day sum across a multi-day one
+// (a visitor on three days counts three times) — the same approximation the
+// per-day timeseries makes, and the reason the dashboard, not this list, is the
+// authoritative number.
+// ---------------------------------------------------------------------------
+
+export interface SiteSummary {
+  site_id: string;
+  pv: number; uv: number; sessions: number;
+  clean_count: number; suspect_count: number; bot_count: number; crawler_count: number;
+}
+
+const SUMMARY_ZERO = (site_id: string): SiteSummary =>
+  ({ site_id, pv: 0, uv: 0, sessions: 0, clean_count: 0, suspect_count: 0, bot_count: 0, crawler_count: 0 });
+
+/** Chunk size for the site_id IN-list: D1 allows 100 bound parameters per
+ *  statement and each partition query also binds the window. */
+const SUMMARY_CHUNK = 60;
+
+export async function sitesSummary(
+  db: D1Database,
+  sites: { site_id: string; timezone?: string | null }[],
+  periodToken: string | null,
+): Promise<{ sites: SiteSummary[]; uv_approx: boolean }> {
+  const out = new Map<string, SiteSummary>();
+  for (const s of sites) out.set(s.site_id, SUMMARY_ZERO(s.site_id));
+  if (sites.length === 0) return { sites: [], uv_approx: false };
+  // uv is a per-day sum as soon as a completed day contributes, so say so
+  let uvApprox = false;
+
+  const byTz = new Map<string, string[]>();
+  for (const s of sites) {
+    const tz = s.timezone || 'UTC';
+    (byTz.get(tz) ?? byTz.set(tz, []).get(tz)!).push(s.site_id);
+  }
+
+  for (const [tz, ids] of byTz) {
+    const period = parsePeriod(periodToken, tz);
+    const split = hybridSplit(period);
+
+    for (let i = 0; i < ids.length; i += SUMMARY_CHUNK) {
+      const chunk = ids.slice(i, i + SUMMARY_CHUNK);
+      const marks = chunk.map(() => '?').join(',');
+
+      if (split.hasPast) {
+        uvApprox = true;
+        const rows = await db.prepare(`
+          SELECT site_id,
+            COALESCE(SUM(pv), 0) AS pv,
+            COALESCE(SUM(uv), 0) AS uv,
+            COALESCE(SUM(sessions), 0) AS sessions,
+            COALESCE(SUM(clean_count), 0) AS clean_count,
+            COALESCE(SUM(suspect_count), 0) AS suspect_count,
+            COALESCE(SUM(bot_count), 0) AS bot_count,
+            COALESCE(SUM(crawler_count), 0) AS crawler_count
+          FROM rollup_site_daily
+          WHERE site_id IN (${marks}) AND day BETWEEN ? AND ?
+          GROUP BY site_id
+        `).bind(...chunk, split.pastStart, split.pastEnd).all<SiteSummary>();
+        for (const r of rows.results) addSummary(out, r);
+      }
+
+      if (split.today) {
+        const { startTs, endTs } = split.today;
+        for (const table of await eventTables(db, startTs, endTs)) {
+          const rows = await db.prepare(`
+            SELECT site_id,
+              COALESCE(SUM(event = 'pageview'), 0) AS pv,
+              COUNT(DISTINCT CASE WHEN event = 'pageview' THEN visitor_id END) AS uv,
+              COUNT(DISTINCT CASE WHEN event = 'pageview' THEN session_id END) AS sessions,
+              COALESCE(SUM(event = 'pageview' AND verdict = 'clean'), 0) AS clean_count,
+              COALESCE(SUM(event = 'pageview' AND verdict = 'suspect'), 0) AS suspect_count,
+              COALESCE(SUM(event = 'pageview' AND verdict = 'bot'), 0) AS bot_count,
+              COALESCE(SUM(event = 'pageview' AND verdict = 'crawler'), 0) AS crawler_count
+            FROM ${table}
+            WHERE site_id IN (${marks}) AND ts >= ? AND ts < ?
+            GROUP BY site_id
+          `).bind(...chunk, startTs, endTs).all<SiteSummary>();
+          for (const r of rows.results) addSummary(out, r);
+        }
+      }
+    }
+  }
+  return { sites: [...out.values()], uv_approx: uvApprox };
+}
+
+function addSummary(out: Map<string, SiteSummary>, r: SiteSummary): void {
+  const cur = out.get(r.site_id);
+  if (!cur) return;
+  cur.pv += r.pv; cur.uv += r.uv; cur.sessions += r.sessions;
+  cur.clean_count += r.clean_count; cur.suspect_count += r.suspect_count;
+  cur.bot_count += r.bot_count; cur.crawler_count += r.crawler_count;
+}
+
+// ---------------------------------------------------------------------------
 // GET /sites/:id/overview  — real-time totals over the whole span
 // ---------------------------------------------------------------------------
 
@@ -703,6 +816,11 @@ function subDayLabel(instant: number, tz: string, interval: string, withDate: bo
 // GET /sites/:id/breakdown?dim=page|hostname|source|utm_campaign|country|device  (live)
 // ---------------------------------------------------------------------------
 
+// Longest entry-page IN list the bounce lookup will build. D1 allows 100 bound
+// parameters per statement; this leaves ample room for the site/window binds
+// and every filter the dashboard can stack.
+const BOUNCE_IN_MAX = 60;
+
 export async function breakdown(db: D1Database, siteId: string, dim: string, period: Period, limit: number, key: string | null = null, filters: Filter[] = []) {
   limit = Math.min(Math.max(Number.isFinite(limit) ? limit : 20, 1), 1000); // NaN → default; cap high so full-data exports aren't truncated
   // active filters narrow every row; the grouped dim itself is excluded so the
@@ -754,14 +872,23 @@ export async function breakdown(db: D1Database, siteId: string, dim: string, per
     // same (site_id, started_at) index walk; what shrinks is the result set.
     // Hostname is still matched in the map below, not in SQL, so a path shared
     // by several hostnames stays separated.
+    //
+    // D1 caps a statement at 100 bound parameters, and this list is as long as
+    // the caller's `limit` — which the export sends as 1000. So the IN list is
+    // used only while it comfortably fits alongside the site/window binds and
+    // any active filters; past that (an export, never the dashboard) it falls
+    // back to grouping every entry page, which is the right shape for an
+    // export anyway since it is asking for the whole table.
     const paths = [...new Set(res.results.map((r) => r.path))];
-    const bounceRows = paths.length === 0 ? { results: [] as { hostname: string; path: string; bounces: number }[] } : await db.prepare(`
+    const narrow = paths.length > 0 && paths.length <= BOUNCE_IN_MAX
+      ? { sql: ` AND entry_page IN (${paths.map(() => '?').join(',')})`, binds: paths }
+      : { sql: '', binds: [] as string[] };
+    const bounceRows = res.results.length === 0 ? { results: [] as { hostname: string; path: string; bounces: number }[] } : await db.prepare(`
       SELECT entry_host AS hostname, entry_page AS path, COUNT(*) AS bounces
       FROM sessions
-      WHERE site_id = ? AND is_bounce = 1 AND started_at >= ? AND started_at < ?
-        AND entry_page IN (${paths.map(() => '?').join(',')})${sf.sql ? ` AND ${sf.sql}` : ''}
+      WHERE site_id = ? AND is_bounce = 1 AND started_at >= ? AND started_at < ?${narrow.sql}${sf.sql ? ` AND ${sf.sql}` : ''}
       GROUP BY entry_host, entry_page
-    `).bind(siteId, period.startTs, period.endTs, ...paths, ...sf.binds).all<{ hostname: string; path: string; bounces: number }>();
+    `).bind(siteId, period.startTs, period.endTs, ...narrow.binds, ...sf.binds).all<{ hostname: string; path: string; bounces: number }>();
     const bmap = new Map(bounceRows.results.map((r) => [`${r.hostname} ${r.path}`, r.bounces]));
     const rows = res.results.map((r) => ({ ...r, bounces: bmap.get(`${r.hostname} ${r.path}`) ?? 0 }));
     return { dim, rows };
@@ -962,7 +1089,21 @@ const ALERT_DEFAULTS = {
   pages_per_visitor_high: 15, source_concentration: 0.60,
 };
 
-export interface Alert { id: string; severity: 'warning' | 'critical'; title: string; detail: string; }
+export interface Alert {
+  id: string;
+  severity: 'warning' | 'critical';
+  /** English title + detail. Kept verbatim for API/MCP consumers and as the
+   *  console's fallback; the console prefers `values` so it can render the same
+   *  sentence in the viewer's language instead of shipping a pre-formatted
+   *  English string it cannot translate. */
+  title: string;
+  detail: string;
+  /** already-formatted substitution values for the localized template */
+  values?: Record<string, string>;
+}
+
+/** Filter dimensions that make the source-concentration alert tautological. */
+const SOURCE_DIMS = new Set(['source', 'channel', 'referrer', 'utm_source', 'ft_source']);
 
 export async function alerts(db: D1Database, siteId: string, period: Period, filters: Filter[] = []) {
   const A = { ...ALERT_DEFAULTS, ...(CONFIG.alerts ?? {}) };
@@ -980,7 +1121,7 @@ export async function alerts(db: D1Database, siteId: string, period: Period, fil
   };
   // thresholds ride along so the dashboard can show every monitored ratio
   // ALWAYS — with how far it is from its line — not only once it trips (§11).
-  if (pv < A.min_pageviews) return { alerts: [] as Alert[], pv, stats, thresholds: A, muted: true };
+  if (pv < A.min_pageviews) return { alerts: [] as Alert[], pv, stats, thresholds: A, muted: true, filtered: filters.length > 0 };
 
   const s = await sessionAgg(db, siteId, period.startTs, period.endTs, filters);
   const sf = seFilter(filters);
@@ -993,41 +1134,59 @@ export async function alerts(db: D1Database, siteId: string, period: Period, fil
   const out: Alert[] = [];
   const pct = (x: number) => (x * 100).toFixed(1) + '%';
   const sev = (ratio: number): Alert['severity'] => (ratio >= 2 ? 'critical' : 'warning');
-  const add = (id: string, ratio: number, title: string, detail: string) => out.push({ id, severity: sev(ratio), title, detail });
+  const add = (id: string, ratio: number, title: string, detail: string, values?: Record<string, string>) =>
+    out.push({ id, severity: sev(ratio), title, detail, values });
 
   const invalid = (ev.suspect_count + ev.bot_count) / pv;
   if (invalid > A.invalid_share) add('invalid_share', invalid / A.invalid_share,
-    'High invalid-traffic share', `${pct(invalid)} of pageviews are bot/suspect (alert above ${pct(A.invalid_share)}).`);
+    'High invalid-traffic share', `${pct(invalid)} of pageviews are bot/suspect (alert above ${pct(A.invalid_share)}).`,
+    { share: pct(invalid), threshold: pct(A.invalid_share) });
 
   const dcShare = dc / pv;
   if (dcShare > A.datacenter_share) add('datacenter', dcShare / A.datacenter_share,
-    'Lots of datacenter traffic', `${pct(dcShare)} of pageviews come from cloud/hosting IPs (alert above ${pct(A.datacenter_share)}).`);
+    'Lots of datacenter traffic', `${pct(dcShare)} of pageviews come from cloud/hosting IPs (alert above ${pct(A.datacenter_share)}).`,
+    { share: pct(dcShare), threshold: pct(A.datacenter_share) });
 
   const fakeShare = fake / pv;
   if (fakeShare > A.fake_search_share) add('fake_search', fakeShare / A.fake_search_share,
-    'Forged search-referrer traffic', `${pct(fakeShare)} of pageviews claim a search referrer but look forged (alert above ${pct(A.fake_search_share)}).`);
+    'Forged search-referrer traffic', `${pct(fakeShare)} of pageviews claim a search referrer but look forged (alert above ${pct(A.fake_search_share)}).`,
+    { share: pct(fakeShare), threshold: pct(A.fake_search_share) });
 
   const zeroShare = zero / pv;
+  // "interaction" here is the pointer/keyboard channel (migration 0021), not a
+  // scroll — a headless scraper scrolls, so the old wording promised more than
+  // the signal delivered
   if (zeroShare > A.zero_interaction_share) add('zero_interaction', zeroShare / A.zero_interaction_share,
-    'Many no-interaction visits', `${pct(zeroShare)} of pageviews had no click / scroll / leave (alert above ${pct(A.zero_interaction_share)}).`);
+    'Many no-interaction visits', `${pct(zeroShare)} of pageviews had no pointer / keyboard input and no leave signal (alert above ${pct(A.zero_interaction_share)}).`,
+    { share: pct(zeroShare), threshold: pct(A.zero_interaction_share) });
 
   if (s.bounce_rate_single != null && s.sessions >= 30 && s.bounce_rate_single < A.bounce_low)
     out.push({ id: 'bounce_low', severity: 'warning', title: 'Implausibly low bounce rate',
-      detail: `Single-page bounce is only ${pct(s.bounce_rate_single)} — real audiences rarely fall below ${pct(A.bounce_low)}; often automated multi-hit traffic.` });
+      detail: `Single-page bounce is only ${pct(s.bounce_rate_single)} — real audiences rarely fall below ${pct(A.bounce_low)}; often automated multi-hit traffic.`,
+      values: { share: pct(s.bounce_rate_single), threshold: pct(A.bounce_low) } });
 
   const ppv = ev.uv ? pv / ev.uv : 0;
   if (ppv > A.pages_per_visitor_high) add('pages_per_visitor', ppv / A.pages_per_visitor_high,
-    'Very high pages per visitor', `${ppv.toFixed(1)} pages/visitor (alert above ${A.pages_per_visitor_high}) — can indicate scraping.`);
+    'Very high pages per visitor', `${ppv.toFixed(1)} pages/visitor (alert above ${A.pages_per_visitor_high}) — can indicate scraping.`,
+    { value: ppv.toFixed(1), threshold: String(A.pages_per_visitor_high) });
 
-  if (topSrc && s.sessions >= 30) {
+  // Concentration is only a finding about UNFILTERED traffic. Filter the
+  // dashboard to one source and this alert fires at 100% by construction —
+  // "ChatGPT is 100% of sessions" is a restatement of the filter, not a
+  // diagnosis. The other alerts stay meaningful on a slice ("this slice is 80%
+  // bot" is worth knowing), so only this one is suppressed.
+  const groupedAway = filters.some((f) => SOURCE_DIMS.has(f.dim));
+  if (topSrc && s.sessions >= 30 && !groupedAway) {
     // denominator from the SAME table+predicate as topSrc.n, so the share stays
     // exact — ev.sessions is a per-day sum and would inflate the denominator
     const share = topSrc.n / s.sessions;
     if (share > A.source_concentration) add('source_concentration', share / A.source_concentration,
-      'One source dominates', `“${topSrc.key}” is ${pct(share)} of sessions (alert above ${pct(A.source_concentration)}) — check for referral spam or forged referrers.`);
+      'One source dominates', `“${topSrc.key}” is ${pct(share)} of sessions (alert above ${pct(A.source_concentration)}) — check for referral spam or forged referrers.`,
+      { key: String(topSrc.key), share: pct(share), threshold: pct(A.source_concentration) });
   }
 
-  return { alerts: out, pv, stats, thresholds: A, muted: false };
+  // the console labels the panel when the numbers describe a slice, not the site
+  return { alerts: out, pv, stats, thresholds: A, muted: false, filtered: filters.length > 0 };
 }
 
 // ---------------------------------------------------------------------------
@@ -1588,7 +1747,7 @@ export async function visitorProfile(db: D1Database, siteId: string, vid: string
   ).bind(siteId, vid).first();
 
   const sessions = await db.prepare(`
-    SELECT session_id, entry_page, exit_page, pageviews, duration_ms, had_interaction,
+    SELECT session_id, entry_page, exit_page, pageviews, duration_ms, had_interaction, had_pointer,
            is_bounce, source, medium, campaign, bot_score, verdict, started_at, last_active_at
     FROM sessions WHERE site_id = ? AND visitor_id = ? ORDER BY started_at DESC LIMIT 50
   `).bind(siteId, vid).all();
@@ -1650,7 +1809,7 @@ export async function adguardImpact(db: D1Database, siteId: string, period: Peri
   };
 
   // Verdict counts + "engaged" pageviews (session showed human interaction —
-  // click/scroll/keypress, read from sessions.had_interaction; what balanced/
+  // pointer/keyboard, read from sessions.had_pointer; what balanced/
   // strict gate on and what the fp estimate measures). Completed days come from
   // rollup_site_daily's pre-aggregated columns; only the current day runs the
   // events↔sessions JOIN live. Previously this JOIN scanned the WHOLE period on
@@ -1677,7 +1836,7 @@ export async function adguardImpact(db: D1Database, siteId: string, period: Peri
     for (const t of await eventTables(db, split.today.startTs, split.today.endTs)) {
       const rows = await db.prepare(`
         SELECT e.verdict AS verdict, COUNT(*) AS n,
-          SUM(CASE WHEN s.had_interaction = 1 THEN 1 ELSE 0 END) AS eng
+          SUM(CASE WHEN COALESCE(s.had_pointer, s.had_interaction) = 1 THEN 1 ELSE 0 END) AS eng
         FROM ${t} e LEFT JOIN sessions s ON s.site_id = e.site_id AND s.session_id = e.session_id
         WHERE e.site_id = ? AND e.event = 'pageview' AND e.ts >= ? AND e.ts < ?
         GROUP BY e.verdict

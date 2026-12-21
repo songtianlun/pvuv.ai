@@ -150,6 +150,7 @@
       <option value="this_year" data-i18n="This year">This year</option>
     </optgroup>
   </select>
+  <button id="embedBtn" class="btn" title="The tracking snippet for this site" data-i18n-title="The tracking snippet for this site">&lt;/&gt; <span data-i18n="Embed code">Embed code</span></button>
   <button id="shareBtn" class="btn" title="Read-only public dashboard link">🔗 <span data-i18n="Share link">Share link</span></button>
   <button id="domainsBtn" class="btn">🌐 <span data-i18n="Allowed domains">Allowed domains</span></button>
   <button id="dlBtn" class="btn" title="Download all data for the selected range as JSON">⬇ <span data-i18n="Download data">Download data</span></button>
@@ -175,9 +176,14 @@
   <div class="alerts" id="alerts"></div>
   <div class="anomalies" id="anomalies"></div>
   <div class="filters" id="filters"></div>
-  <div class="cards" id="cards" data-sec="overview"></div>
+  <!-- Only the active section is in the DOM flow, and a section runs its
+       queries the first time it is opened. Everything used to live on one
+       long page and load at once, which on a busy site meant ~15 concurrent
+       live scans and a screen full of skeletons. -->
+  <div class="cards" id="cards"></div>
 
-  <div class="chart-head" data-sec="trend">
+  <section class="sec" data-sec="overview" hidden>
+  <div class="chart-head">
     <h2 id="chartTitle">Pageviews</h2>
     <div class="chart-ctrls">
       <select id="metric" aria-label="Metric"></select>
@@ -186,21 +192,34 @@
   </div>
   <div class="panel" id="chart"></div>
 
-  <div class="grid2" data-sec="sources">
+  </section>
+
+  <section class="sec" data-sec="sources" hidden>
+  <div class="grid2">
     <div><div class="sec-head"><h2 data-i18n="Top sources">Top sources</h2><span class="tabs" data-tabs="sources"></span><button class="all-btn" data-panel="sources" data-i18n="All →">All →</button></div><div class="panel" id="sources"></div></div>
     <div><div class="sec-head"><h2 data-i18n="Pages">Pages</h2><span class="tabs" data-tabs="pages"></span><button class="all-btn" data-panel="pages" data-i18n="All →">All →</button></div><div class="panel" id="pages"></div></div>
   </div>
-  <div class="grid2" data-sec="audience">
+  </section>
+
+  <section class="sec" data-sec="audience" hidden>
+  <div class="grid2">
     <div><div class="sec-head"><h2 data-i18n="Locations">Locations</h2><span class="tabs" data-tabs="countries"></span><button class="all-btn" data-panel="countries" data-i18n="All →">All →</button></div><div class="panel" id="countries"></div></div>
     <div><div class="sec-head"><h2 data-i18n="Devices">Devices</h2><span class="tabs" data-tabs="devices"></span><button class="all-btn" data-panel="devices" data-i18n="All →">All →</button></div><div class="panel" id="devices"></div></div>
   </div>
 
-  <div id="vitalsSec" hidden data-sec="vitals">
+  </section>
+
+  <section class="sec" data-sec="vitals" hidden>
+  <div id="vitalsSec" hidden>
     <h2 data-i18n="Web Vitals">Web Vitals</h2>
     <div class="panel" id="vitals"></div>
   </div>
 
-  <div class="chart-head" data-sec="campaigns">
+    <p class="muted" id="vitalsEmpty" hidden data-i18n="no data yet">no data yet</p>
+  </section>
+
+  <section class="sec" data-sec="campaigns" hidden>
+  <div class="chart-head">
     <h2 data-i18n="Campaigns (UTM)">Campaigns (UTM)</h2>
     <div class="chart-ctrls">
       <select id="utmDim" aria-label="UTM dimension">
@@ -216,7 +235,10 @@
   </div>
   <div class="panel" id="utm"></div>
 
-  <div id="goalsSection" hidden data-sec="goals">
+  </section>
+
+  <section class="sec" data-sec="goals" hidden>
+  <div id="goalsSection" hidden>
     <h2 data-i18n="Goals (custom events)">Goals (custom events)</h2>
     <div class="panel" id="goals"></div>
   </div>
@@ -225,7 +247,11 @@
     <div class="panel" id="ctit"></div>
   </div>
 
-  <div class="chart-head" data-sec="funnel">
+    <p class="muted" id="goalsEmpty" hidden data-i18n="no data yet">no data yet</p>
+  </section>
+
+  <section class="sec" data-sec="funnel" hidden>
+  <div class="chart-head">
     <h2 data-i18n="Funnel">Funnel</h2>
     <div class="chart-ctrls">
       <select id="funnelPick" aria-label="Saved funnels"></select>
@@ -253,7 +279,10 @@
     <div id="funnelResult"></div>
   </div>
 
-  <h2 data-i18n="Traffic quality" data-sec="quality">Traffic quality</h2>
+  </section>
+
+  <section class="sec" data-sec="quality" hidden>
+  <h2 data-i18n="Traffic quality">Traffic quality</h2>
   <p class="sec-desc" data-i18n="How much of this range's traffic was invalid, which checks caught it, and how close each ratio is to its alert line.">How much of this range's traffic was invalid, which checks caught it, and how close each ratio is to its alert line.</p>
   <div class="panel" id="health"></div>
   <div class="grid2">
@@ -263,20 +292,31 @@
   <div id="crawlerSec" hidden><div class="sec-head"><h2 data-i18n="Crawlers by category">Crawlers by category</h2></div><div class="panel" id="crawlers"></div></div>
   <div id="edgeSec" hidden><div class="sec-head"><h2 data-i18n="What the script never saw">What the script never saw</h2></div><div class="panel" id="edge"></div></div>
 
-  <h2 data-i18n="Ad protection" data-sec="adguard">Ad protection</h2>
+  </section>
+
+  <section class="sec" data-sec="adguard" hidden>
+  <h2 data-i18n="Ad protection">Ad protection</h2>
   <div class="panel" id="adguard"></div>
 
-  <div class="sec-head" data-sec="suspicious"><h2 data-i18n="Suspicious visitors">Suspicious visitors</h2><a class="all-btn" id="trafficAll" href="#" data-i18n="All visitors →">All visitors →</a></div>
+  </section>
+
+  <section class="sec" data-sec="suspicious" hidden>
+  <div class="sec-head"><h2 data-i18n="Suspicious visitors">Suspicious visitors</h2><a class="all-btn" id="trafficAll" href="#" data-i18n="All visitors →">All visitors →</a></div>
   <p class="sec-desc" data-i18n="Visitors whose bot score reached 30 or more in this range, worst first — click one to replay its journey.">Visitors whose bot score reached 30 or more in this range, worst first — click one to replay its journey.</p>
   <div class="panel" id="traffic"></div>
 
-  <div class="chart-head" data-sec="ai">
+  </section>
+
+  <section class="sec" data-sec="ai" hidden>
+  <div class="chart-head">
     <h2 data-i18n="AI report">AI report</h2>
     <div class="chart-ctrls">
       <button id="aiGen" class="btn primary" data-i18n="Generate">Generate</button>
     </div>
   </div>
   <div class="panel" id="aiReport"></div>
+  </section>
+
 </main>
 
 <div class="modal" id="modal" hidden>
@@ -462,6 +502,7 @@ const SIGNAL_INFO = {
   HTTP1_MODERN_BROWSER: ['HTTP/1 with modern browser', 'Claims a modern Chrome but spoke HTTP/1.x to the edge — real Chrome negotiates HTTP/2/3; typical of scripted TLS stacks behind a spoofed UA (corporate proxies can also cause this)'],
   MOUSE_MECHANICAL: ['Mechanical pointer', 'Pointer moved with machine-like dynamics: constant speed, zero curvature, or clicks landing with no nearby movement'],
   SESSION_DRIFT: ['Session identity drift', 'Browser family, OS or language changed within one session — impossible for a real visitor; a replayed session cookie or an environment-rotating farm'],
+  UNIDENTIFIED_DESKTOP: ['Unidentifiable desktop', 'A desktop device whose user agent names no known browser family and no identifiable OS. Real desktop browsers are one of six families (including the Chromium-based Chinese ones); the three conditions together measured 0.1% of healthy traffic'],
 };
 const signalLabel = (name) => (SIGNAL_INFO[name] || [name.toLowerCase().replace(/_/g, ' '), ''])[0];
 const signalHelp = (name) => (SIGNAL_INFO[name] || ['', ''])[1];
@@ -482,26 +523,26 @@ const CHANNEL_ICON = {
   paid_social: '📣', email: '✉️', ai: '🤖', video: '▶', referral: '🔗',
 };
 const dimConfig = {
-  source:      { label: 'Sources',   headers: ['Source', 'Sessions', 'PV', 'PV clean', 'Visitors'], val: (r) => r.key, bar: (r) => r.uv, icon: (r) => sourceIcon(r.key), cells: (r) => [`<span title="${esc(r.key)}">${esc(sourceLabel(r.key))}</span>`, fmt(r.sessions), fmt(r.pv), fmt(r.pv_clean), fmt(r.uv)] },
-  channel:     { label: 'Channels',  headers: ['Channel', 'Sessions', 'PV', 'PV clean', 'Visitors'], val: (r) => r.key, bar: (r) => r.uv, icon: (r) => `<span class="favi-generic">${CHANNEL_ICON[r.key] || '🔗'}</span>`, cells: (r) => [te(CHANNEL_LABEL[r.key] || r.key), fmt(r.sessions), fmt(r.pv), fmt(r.pv_clean), fmt(r.uv)] },
-  page:        { label: 'Pages',     headers: ['Path', 'PV', 'PV clean', 'Visitors', 'Bounces'], val: (r) => r.path, bar: (r) => r.uv, cells: (r) => [esc(r.path), fmt(r.pv), fmt(r.pv_clean), fmt(r.uv), fmt(r.bounces)] },
+  source:      { label: 'Sources',   note: '* Sessions that STARTED in this period, from session-level attribution. The Sessions card above counts sessions that recorded a pageview, so the two differ by sessions that only sent behaviour beacons — almost entirely bots.', headers: ['Source', 'Sessions*', 'PV', 'Non-bot PV', 'Visitors'], val: (r) => r.key, bar: (r) => r.uv, icon: (r) => sourceIcon(r.key), cells: (r) => [`<span title="${esc(r.key)}">${esc(sourceLabel(r.key))}</span>`, fmt(r.sessions), fmt(r.pv), fmt(r.pv_clean), fmt(r.uv)] },
+  channel:     { label: 'Channels',  note: '* Sessions that STARTED in this period, from session-level attribution. The Sessions card above counts sessions that recorded a pageview, so the two differ by sessions that only sent behaviour beacons — almost entirely bots.', headers: ['Channel', 'Sessions*', 'PV', 'Non-bot PV', 'Visitors'], val: (r) => r.key, bar: (r) => r.uv, icon: (r) => `<span class="favi-generic">${CHANNEL_ICON[r.key] || '🔗'}</span>`, cells: (r) => [te(CHANNEL_LABEL[r.key] || r.key), fmt(r.sessions), fmt(r.pv), fmt(r.pv_clean), fmt(r.uv)] },
+  page:        { label: 'Pages',     headers: ['Path', 'PV', 'Non-bot PV', 'Visitors', 'Bounces'], val: (r) => r.path, bar: (r) => r.uv, cells: (r) => [esc(r.path), fmt(r.pv), fmt(r.pv_clean), fmt(r.uv), fmt(r.bounces)] },
   entry_page:  { label: 'Entry',     headers: ['Entry page', 'Sessions', 'Visitors'], val: (r) => r.key, bar: (r) => r.uv, cells: (r) => [esc(r.key), fmt(r.sessions), fmt(r.uv)] },
-  hostname:    { label: 'Hosts',     headers: ['Host', 'PV', 'PV clean', 'Visitors'], val: (r) => r.key, bar: (r) => r.uv, cells: geoCell },
+  hostname:    { label: 'Hosts',     headers: ['Host', 'PV', 'Non-bot PV', 'Visitors'], val: (r) => r.key, bar: (r) => r.uv, cells: geoCell },
   exit_page:   { label: 'Exit',      headers: ['Exit page', 'Sessions', 'Visitors'], val: (r) => r.key, bar: (r) => r.uv, cells: (r) => [esc(r.key), fmt(r.sessions), fmt(r.uv)] },
-  country:     { label: 'Countries', headers: ['Country', 'PV', 'PV clean', 'Visitors'], val: (r) => r.key, bar: (r) => r.uv, icon: (r) => flagEmoji(r.key), cells: (r) => [esc(countryLabel(r.key)), fmt(r.pv), fmt(r.pv_clean), fmt(r.uv)] },
-  region:      { label: 'Regions',   headers: ['Region', 'PV', 'PV clean', 'Visitors'], val: (r) => r.key, bar: (r) => r.uv, cells: geoCell },
-  city:        { label: 'Cities',    headers: ['City', 'PV', 'PV clean', 'Visitors'], val: (r) => r.key, bar: (r) => r.uv, cells: geoCell },
-  browser:     { label: 'Browser',   headers: ['Browser', 'PV', 'PV clean', 'Visitors'], val: (r) => r.key, bar: (r) => r.uv, cells: geoCell },
-  os:          { label: 'OS',        headers: ['OS', 'PV', 'PV clean', 'Visitors'], val: (r) => r.key, bar: (r) => r.uv, cells: geoCell },
-  device:      { label: 'Device',    headers: ['Device', 'PV', 'PV clean', 'Visitors'], val: (r) => r.key, bar: (r) => r.uv, cells: geoCell },
-  size:        { label: 'Size',      headers: ['Screen', 'PV', 'PV clean', 'Visitors'], val: (r) => r.key, bar: (r) => r.uv, cells: geoCell },
-  utm_medium:   { label: 'Medium',   headers: ['Medium', 'PV', 'PV clean', 'Visitors'], val: (r) => r.key, bar: (r) => r.uv, cells: utmCell },
-  utm_campaign: { label: 'Campaign', headers: ['Campaign', 'PV', 'PV clean', 'Visitors'], val: (r) => r.key, bar: (r) => r.uv, cells: utmCell },
-  utm_term:     { label: 'Term',     headers: ['Term', 'PV', 'PV clean', 'Visitors'], val: (r) => r.key, bar: (r) => r.uv, cells: utmCell },
-  utm_content:  { label: 'Content',  headers: ['Content', 'PV', 'PV clean', 'Visitors'], val: (r) => r.key, bar: (r) => r.uv, cells: utmCell },
-  ft_source:    { label: 'FT source',   headers: ['First-touch source', 'PV', 'PV clean', 'Visitors'], val: (r) => r.key, bar: (r) => r.uv, cells: utmCell },
-  ft_medium:    { label: 'FT medium',   headers: ['First-touch medium', 'PV', 'PV clean', 'Visitors'], val: (r) => r.key, bar: (r) => r.uv, cells: utmCell },
-  ft_campaign:  { label: 'FT campaign', headers: ['First-touch campaign', 'PV', 'PV clean', 'Visitors'], val: (r) => r.key, bar: (r) => r.uv, cells: utmCell },
+  country:     { label: 'Countries', headers: ['Country', 'PV', 'Non-bot PV', 'Visitors'], val: (r) => r.key, bar: (r) => r.uv, icon: (r) => flagEmoji(r.key), cells: (r) => [esc(countryLabel(r.key)), fmt(r.pv), fmt(r.pv_clean), fmt(r.uv)] },
+  region:      { label: 'Regions',   headers: ['Region', 'PV', 'Non-bot PV', 'Visitors'], val: (r) => r.key, bar: (r) => r.uv, cells: geoCell },
+  city:        { label: 'Cities',    headers: ['City', 'PV', 'Non-bot PV', 'Visitors'], val: (r) => r.key, bar: (r) => r.uv, cells: geoCell },
+  browser:     { label: 'Browser',   headers: ['Browser', 'PV', 'Non-bot PV', 'Visitors'], val: (r) => r.key, bar: (r) => r.uv, cells: geoCell },
+  os:          { label: 'OS',        headers: ['OS', 'PV', 'Non-bot PV', 'Visitors'], val: (r) => r.key, bar: (r) => r.uv, cells: geoCell },
+  device:      { label: 'Device',    headers: ['Device', 'PV', 'Non-bot PV', 'Visitors'], val: (r) => r.key, bar: (r) => r.uv, cells: geoCell },
+  size:        { label: 'Size',      headers: ['Screen', 'PV', 'Non-bot PV', 'Visitors'], val: (r) => r.key, bar: (r) => r.uv, cells: geoCell },
+  utm_medium:   { label: 'Medium',   headers: ['Medium', 'PV', 'Non-bot PV', 'Visitors'], val: (r) => r.key, bar: (r) => r.uv, cells: utmCell },
+  utm_campaign: { label: 'Campaign', headers: ['Campaign', 'PV', 'Non-bot PV', 'Visitors'], val: (r) => r.key, bar: (r) => r.uv, cells: utmCell },
+  utm_term:     { label: 'Term',     headers: ['Term', 'PV', 'Non-bot PV', 'Visitors'], val: (r) => r.key, bar: (r) => r.uv, cells: utmCell },
+  utm_content:  { label: 'Content',  headers: ['Content', 'PV', 'Non-bot PV', 'Visitors'], val: (r) => r.key, bar: (r) => r.uv, cells: utmCell },
+  ft_source:    { label: 'FT source',   headers: ['First-touch source', 'PV', 'Non-bot PV', 'Visitors'], val: (r) => r.key, bar: (r) => r.uv, cells: utmCell },
+  ft_medium:    { label: 'FT medium',   headers: ['First-touch medium', 'PV', 'Non-bot PV', 'Visitors'], val: (r) => r.key, bar: (r) => r.uv, cells: utmCell },
+  ft_campaign:  { label: 'FT campaign', headers: ['First-touch campaign', 'PV', 'Non-bot PV', 'Visitors'], val: (r) => r.key, bar: (r) => r.uv, cells: utmCell },
   goal: { label: 'Goals', headers: ['Event', 'Fires', 'Visitors', 'Revenue'], val: (r) => r.key, bar: (r) => r.uv, cells: (r) => [esc(r.key), fmt(r.pv), fmt(r.uv), r.revenue ? money(r.revenue) : '–'] },
 };
 
@@ -517,7 +558,8 @@ function breakdownTableHTML(dim, rows, clickable) {
         const lead = `<td class="lead"><span class="bar" style="width:${pct.toFixed(1)}%"></span>`
           + `<span class="lead-in">${icon}<span class="txt">${cells[0]}</span>${clickable ? `<span class="drill">${te('+ filter')}</span>` : ''}</span></td>`;
         return `<tr${clickable ? ' class="clickable"' : ''} data-i="${idx}">${lead}${cells.slice(1).map((c) => `<td class="num">${c}</td>`).join('')}</tr>`;
-      }).join('') + '</table>';
+      }).join('') + '</table>'
+    + (cfg.note ? `<p class="muted" style="margin:8px 0 0;font-size:11.5px">${te(cfg.note)}</p>` : '');
 }
 
 // Fold rows that canonicalise to the same platform into one (legacy data
@@ -593,6 +635,26 @@ async function openAll(mount) {
   }));
 }
 document.querySelectorAll('.all-btn').forEach((b) => b.addEventListener('click', () => openAll(b.dataset.panel)));
+
+// Embed code — available at any time, not only on the first-run screen.
+document.getElementById('embedBtn').addEventListener('click', async () => {
+  const s = allSites.find((x) => x.site_id === site) || { site_id: site };
+  document.getElementById('modalTitle').textContent = t('Embed code');
+  document.getElementById('modalBody').innerHTML = `<p class="loading">${te('loading…')}</p>`;
+  document.getElementById('modal').hidden = false;
+  const code = await snippetFor(s);
+  document.getElementById('modalBody').innerHTML = `
+    <p class="muted" style="margin:0 0 10px;font-size:13px">${te('Add this to every page, before </head> or at the end of <body>.')}</p>
+    <pre id="embedCode" style="margin:0;white-space:pre-wrap;word-break:break-all;font-size:12.5px;font-family:var(--mono);background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);padding:12px">${esc(code)}</pre>
+    <div style="display:flex;align-items:center;gap:10px;margin-top:12px">
+      <button class="btn" id="embedCopy">${te('Copy snippet')}</button>
+      <a class="btn" href="/health.html" target="_blank" rel="noopener">${te('Run self-check')} ↗</a>
+    </div>
+    <p class="muted" style="font-size:12px;margin:12px 0 0">${esc(window.PVI18N.tk('embed-note', 'data-api must be your ingest host; data-adguard only matters if you protect ads. Changes reach already-embedded pages within about an hour, as the f.js cache revalidates.'))}</p>`;
+  document.getElementById('embedCopy').onclick = async (ev) => {
+    try { await navigator.clipboard.writeText(code); ev.target.textContent = t('Copied'); } catch { /* clipboard blocked */ }
+  };
+});
 
 function closeModal() { document.getElementById('modal').hidden = true; }
 document.getElementById('modalClose').addEventListener('click', closeModal);
@@ -986,6 +1048,26 @@ function renderHealth(res) {
     + (res && res.muted ? `<p class="muted" style="margin:10px 0 0;font-size:12px">${te('Sample too small for alerts — shown for reference only.')}</p>` : '');
 }
 
+// Alert bodies arrive from the API as finished English sentences with the
+// numbers already interpolated, so they can't go through the plain string
+// table. Each alert also carries `values`, which lets the console rebuild the
+// same sentence from a translatable template — same approach as anomalyText.
+// Falls back to the server's English detail for any id added later.
+const ALERT_DETAIL = {
+  invalid_share: ['alert-invalid', '{share} of pageviews are bot/suspect (alert above {threshold}).'],
+  datacenter: ['alert-datacenter', '{share} of pageviews come from cloud/hosting IPs (alert above {threshold}).'],
+  fake_search: ['alert-fake-search', '{share} of pageviews claim a search referrer but look forged (alert above {threshold}).'],
+  zero_interaction: ['alert-zero-interaction', '{share} of pageviews had no pointer / keyboard input and no leave signal (alert above {threshold}).'],
+  bounce_low: ['alert-bounce-low', 'Single-page bounce is only {share} — real audiences rarely fall below {threshold}; often automated multi-hit traffic.'],
+  pages_per_visitor: ['alert-ppv', '{value} pages/visitor (alert above {threshold}) — can indicate scraping.'],
+  source_concentration: ['alert-source-concentration', '“{key}” is {share} of sessions (alert above {threshold}) — check for referral spam or forged referrers.'],
+};
+function alertText(a) {
+  const tpl = ALERT_DETAIL[a.id];
+  if (!tpl || !a.values) return a.detail;
+  return Object.entries(a.values).reduce((str, [k, v]) => str.split(`{${k}}`).join(v), window.PVI18N.tk(tpl[0], tpl[1]));
+}
+
 // Returns the full payload so renderCards can reuse its stats (forged-search etc.).
 async function loadAlerts() {
   const el = document.getElementById('alerts');
@@ -993,8 +1075,10 @@ async function loadAlerts() {
   try { res = await get('alerts'); } catch { el.innerHTML = ''; renderHealth(null); return res; }
   el.innerHTML = (res.alerts || []).map((x) => {
     const crit = x.severity === 'critical';
+    // say so when the numbers describe the filtered slice rather than the site
+    const scope = res.filtered ? ` <span class="muted" style="font-weight:400">${te('· within the current filter')}</span>` : '';
     return `<div class="alert alert-${crit ? 'critical' : 'warning'}"><span class="ico">${crit ? '⛔' : '⚠️'}</span>`
-      + `<span class="body"><b>${esc(x.title)}</b><span>${esc(x.detail)}</span></span></div>`;
+      + `<span class="body"><b>${esc(te(x.title))}</b>${scope}<span>${esc(alertText(x))}</span></span></div>`;
   }).join('');
   renderHealth(res); // the strip shows the same ratios even when nothing trips
   return res;
@@ -1102,22 +1186,36 @@ document.getElementById('aiGen').addEventListener('click', async () => {
 // (block rate & est. false-positive), block reasons, top blocked sources, and a
 // block-volume sparkline. The tier can be switched here and applies via /v with
 // no re-embed.
+// The stored values stay loose/balanced/strict (the SDK and /v depend on them),
+// but they are NOT displayed under those names: "loose" blocks everything that
+// isn't clean, which is MORE than "balanced" — on one production site 84.2% vs
+// 56.8%. Anyone reading the three words in order concluded the opposite of what
+// the tiers do, so the UI names them by what they block and lists them in
+// ascending strength.
 const MODE_HELP = {
   off: 'ads always load — protection disabled',
   loose: 'load ads only for clean traffic (blocks all suspect + bad)',
   balanced: 'block bots/crawlers always; suspect only without interaction',
   strict: 'load ads only for clean traffic that also interacted',
 };
+const MODE_LABEL = {
+  off: 'Off',
+  balanced: 'Balanced — bots & crawlers',
+  loose: 'Aggressive — everything not clean',
+  strict: 'Strictest — clean + interacted',
+};
+// ascending block rate, so the table reads as a strength ladder
+const TIER_ORDER = ['balanced', 'loose', 'strict'];
 async function loadAdguard() {
   const el = document.getElementById('adguard');
   let d;
   try { d = await get('adguard'); } catch { el.innerHTML = `<p class="muted">${te('no data yet')}</p>`; return; }
-  const MODES = ['off', 'loose', 'balanced', 'strict'];
+  const MODES = ['off', ...TIER_ORDER];
   const tierRow = (name) => {
     const t = d.tiers[name]; if (!t) return '';
     const cur = d.current_mode === name;
     return `<tr${cur ? ' style="background:#141a26"' : ''}>
-      <td>${te(name)}${cur ? ` <span class="muted">${te('· current')}</span>` : ''}</td>
+      <td>${te(MODE_LABEL[name] || name)}${cur ? ` <span class="muted">${te('· current')}</span>` : ''}</td>
       <td class="num">${pctf(t.block_rate)}</td>
       <td class="num">${fmt(t.block)}</td>
       <td class="num">${pctf(t.fp_rate)}</td></tr>`;
@@ -1132,14 +1230,14 @@ async function loadAdguard() {
     <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
       <label style="font-size:13px">${te('Mode')}
         <select id="agModeSel" style="margin-left:6px;background:#0f1115;color:inherit;border:1px solid #313847;border-radius:6px;padding:5px 8px;font:inherit">
-          ${MODES.map((m) => `<option value="${m}"${m === d.current_mode ? ' selected' : ''}>${te(m)}</option>`).join('')}
+          ${MODES.map((m) => `<option value="${m}"${m === d.current_mode ? ' selected' : ''}>${te(MODE_LABEL[m] || m)}</option>`).join('')}
         </select>
       </label>
       <span class="muted" id="agModeMsg" style="font-size:12px">${te(MODE_HELP[d.current_mode] || '')}</span>
     </div>
-    <p class="muted" style="margin:14px 0 6px;font-size:12px">${te('Estimated impact over this period')} (${fmt(d.pv)} ${te('pageviews')}). ${esc(window.PVI18N.tk('fp-explainer', '"Est. false-positive" = share of blocked traffic that still showed human interaction — treat it as an upper bound.'))}</p>
+    <p class="muted" style="margin:14px 0 6px;font-size:12px">${te('Estimated impact over this period')} (${fmt(d.pv)} ${te('pageviews')}). ${esc(window.PVI18N.tk('fp-explainer', '"Est. false-positive" = share of blocked traffic that showed pointer or keyboard input. Visits recorded before the pointer split fall back to the old any-interaction bit, which counted scrolling — a scraper scrolls too, so those days read high.'))}</p>
     <table><tr><th>${te('Tier')}</th><th class="num">${te('Block rate')}</th><th class="num">${te('Blocked PV')}</th><th class="num">${te('Est. false-positive')}</th></tr>
-      ${['loose', 'balanced', 'strict'].map(tierRow).join('')}</table>
+      ${TIER_ORDER.map(tierRow).join('')}</table>
     ${trend.some((v) => v > 0) ? `<div style="margin-top:12px;display:flex;align-items:center;gap:10px"><span class="muted" style="font-size:12px">${te('Blocked/day')}</span>${sparkline(trend)}</div>` : ''}
     <div class="grid2" style="margin-top:16px">
       <div><h3 style="font-size:13px;margin:0 0 8px">${te('Block reasons')}</h3>
@@ -1218,45 +1316,72 @@ async function downloadData() {
 }
 document.getElementById('dlBtn').addEventListener('click', downloadData);
 
-async function load() {
-  // Independent sections load CONCURRENTLY (Cloudflare serves over HTTP/2, so
-  // these multiplex on one connection) and each renders the moment its own
-  // request lands — instead of a serial await-waterfall where the whole page
-  // stays blank until the slowest query at the end of the chain resolves.
-  const cards = (async () => {
-    const ov = await get('overview');
-    renderCards(ov, null);     // paint 11/12 cards the instant overview lands
-    renderShadowBanner(ov);
-    const al = await loadAlerts(); // alerts scans more — refine the Forged-search card when it arrives
-    renderCards(ov, al);
-  })();
-
-  const panels = Promise.all(Object.keys(PANELS).map(loadPanel));
-
-  const quality = (async () => {
-    const qy = await get('quality');
-    donut(qy.totals);
-    const firedFlags = Object.entries(qy.flags).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
-    document.getElementById('flags').innerHTML = firedFlags.length
-      ? `<p class="muted" style="margin:0 0 10px;font-size:12px">${te('Bot-detection checks that fired on suspicious traffic — one visit can trip several.')}</p>`
-        + `<table><tr><th>${te('Signal')}</th><th class="num">${te('Events')}</th></tr>` +
-        firedFlags.map(([k, n]) => `<tr><td title="${esc(signalHelp(k))}">${esc(signalLabel(k))}</td><td class="num">${fmt(n)}</td></tr>`).join('') + '</table>'
-      : `<p class="muted">${te('no signals fired — traffic looks clean')}</p>`;
-  })();
-
-  // high-score drill-down, aggregated by VISITOR (one row per suspicious visitor,
-  // not per event): event/session counts, worst score/verdict, union of evidence.
-  const traffic = (async () => {
+// ── sections load ON DEMAND ────────────────────────────────────────────────
+// Everything used to sit on one long page and load at once: ~15 concurrent
+// requests, nearly all of them live scans over the period. On a busy site that
+// meant nothing rendered at all until the slowest finished. Now opening the
+// page costs the header (cards + alerts) plus ONE section, and a section runs
+// its queries the first time it is opened.
+const SECTION_LOADERS = {
+  overview:   () => loadChart(),
+  sources:    () => Promise.all([loadPanel('sources'), loadPanel('pages')]),
+  audience:   () => Promise.all([loadPanel('countries'), loadPanel('devices')]),
+  vitals:     async () => { await loadVitals(); document.getElementById('vitalsEmpty').hidden = !document.getElementById('vitalsSec').hidden; },
+  campaigns:  () => loadUtm(),
+  goals:      async () => { await loadGoals(); document.getElementById('goalsEmpty').hidden = !document.getElementById('goalsSection').hidden; },
+  funnel:     async () => { await funnelsReady; runFunnel(); },
+  quality:    () => Promise.all([loadQuality(), loadCrawlers(), loadEdge()]),
+  adguard:    () => loadAdguard(),
+  suspicious: async () => {
+    // aggregated by VISITOR (one row per suspicious visitor, not per event):
+    // event/session counts, worst score/verdict, union of evidence
     const tr = await get('traffic', '&min_score=30&limit=50');
     renderTraffic(tr.rows || [], TRAFFIC_FOLD);
-  })();
+  },
+  ai:         () => loadAiReport(),
+};
+const SECTION_ORDER = ['overview', 'sources', 'audience', 'campaigns', 'funnel', 'goals', 'vitals', 'quality', 'adguard', 'suspicious', 'ai'];
 
-  // UTM breakdown, then re-run the saved funnel for the period (needs UTM done
-  // only for layout order; funnel is a no-op if <2 valid steps).
-  const utm = (async () => { await loadUtm(); runFunnel(); })();
+let activeSec = 'overview';
+// bumped whenever the period or the filters change, so every section reloads
+// the next time it is opened instead of showing the previous range's numbers
+let dataGen = 0;
+const secLoadedAt = new Map();
 
-  await Promise.all([cards, panels, loadChart(), quality, traffic, utm, loadGoals(), loadVitals(), loadAdguard(), loadCrawlers(), loadEdge()]);
+async function loadQuality() {
+  const qy = await get('quality');
+  donut(qy.totals);
+  const firedFlags = Object.entries(qy.flags).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
+  document.getElementById('flags').innerHTML = firedFlags.length
+    ? `<p class="muted" style="margin:0 0 10px;font-size:12px">${te('Bot-detection checks that fired on suspicious traffic — one visit can trip several.')}</p>`
+      + `<table><tr><th>${te('Signal')}</th><th class="num">${te('Events')}</th></tr>` +
+      firedFlags.map(([k, n]) => `<tr><td title="${esc(signalHelp(k))}">${esc(signalLabel(k))}</td><td class="num">${fmt(n)}</td></tr>`).join('') + '</table>'
+    : `<p class="muted">${te('no signals fired — traffic looks clean')}</p>`;
+}
+
+async function showSection(sec, { push = true } = {}) {
+  if (!SECTION_LOADERS[sec]) sec = 'overview';
+  activeSec = sec;
+  document.querySelectorAll('section.sec').forEach((el) => { el.hidden = el.dataset.sec !== sec; });
+  document.querySelectorAll('#secnav a').forEach((a) => a.classList.toggle('active', a.dataset.target === sec));
+  if (push) history.replaceState(null, '', '#' + sec);
+  if (secLoadedAt.get(sec) === dataGen) return;      // already current
+  secLoadedAt.set(sec, dataGen);
+  try { await SECTION_LOADERS[sec](); } catch { secLoadedAt.delete(sec); }
+}
+
+async function load() {
+  dataGen += 1;
+  secLoadedAt.clear();
+  // the header is the "overview" the page owes you immediately
+  const ov = await get('overview');
+  renderCards(ov, null);          // paint 11/12 cards the instant overview lands
+  renderShadowBanner(ov);
   renderSecNav();
+  const section = showSection(activeSec, { push: false });
+  const al = await loadAlerts();  // alerts scans more — refine the Forged-search card when it arrives
+  renderCards(ov, al);
+  await section;
 }
 
 // Suspicious-visitor table: folded to the top rows so the page doesn't grow
@@ -1351,19 +1476,34 @@ async function loadSiteName() {
   if (me && me.has_data === 0) startOnboarding(me);
 }
 
+// ── the tracking snippet. ONE builder, used by both the first-run screen and
+// the Embed-code button, so the two can never drift — the snippet has to stay
+// reachable after the first visit lands, since that is when people actually go
+// looking for it (adding a second domain, moving hosts, re-checking data-api).
+let ingestHostCache = null;
+async function ingestHost() {
+  if (ingestHostCache === null) {
+    let h = '';
+    try { h = ((await (await fetch('/api/me')).json()).ingest_host) || ''; } catch { /* fall through */ }
+    // sibling-subdomain guess only for deployments predating INGEST_HOST
+    ingestHostCache = h || 'in.' + location.hostname.replace(/^(www|console)\./, '');
+  }
+  return ingestHostCache;
+}
+async function snippetFor(s) {
+  const attrs = [`data-site="${s.site_id}"`, `data-api="https://${await ingestHost()}"`];
+  if (s.adguard_mode && s.adguard_mode !== 'off') attrs.push(`data-adguard="${s.adguard_mode}"`);
+  if (s.adclient) attrs.push(`data-adclient="${s.adclient}"`);
+  return `<script defer src="${location.origin}/f.js"\n        ${attrs.join('\n        ')}><\/script>`;
+}
+
 // ── first-run: no event recorded yet → snippet + live probe instead of an
 // empty dashboard. Polls /realtime every 5s; the first pageview reloads.
 let onboardTimer = null;
 async function startOnboarding(s) {
   document.body.classList.add('onboarding');
   document.getElementById('onboard').hidden = false;
-  let ingestHost = '';
-  try { ingestHost = ((await (await fetch('/api/me')).json()).ingest_host) || ''; } catch { /* fall through */ }
-  ingestHost = ingestHost || 'in.' + location.hostname.replace(/^(www|console)\./, '');
-  const attrs = [`data-site="${s.site_id}"`, `data-api="https://${ingestHost}"`];
-  if (s.adguard_mode && s.adguard_mode !== 'off') attrs.push(`data-adguard="${s.adguard_mode}"`);
-  if (s.adclient) attrs.push(`data-adclient="${s.adclient}"`);
-  const code = `<script defer src="${location.origin}/f.js"\n        ${attrs.join('\n        ')}><\/script>`;
+  const code = await snippetFor(s);
   document.getElementById('onboardSnippet').textContent = code;
   document.getElementById('onboardCopy').onclick = async () => {
     try { await navigator.clipboard.writeText(code); document.getElementById('onboardCopy').textContent = t('Copied'); } catch { /* clipboard blocked */ }
@@ -1920,27 +2060,22 @@ renderFunnelSteps();
 // scroll position. Hidden sections (no goals / no vitals yet) are skipped, so
 // the nav always reflects what the page actually shows.
 const SEC_LABEL = { overview: 'Overview', trend: 'Trend', sources: 'Sources', audience: 'Audience', vitals: 'Web Vitals', campaigns: 'Campaigns', goals: 'Goals', funnel: 'Funnel', quality: 'Traffic quality', adguard: 'Ad protection', suspicious: 'Suspicious', ai: 'AI report' };
+// The nav is a TAB BAR now, not a scroll-spy: every entry is always listed
+// (a stable set is easier to navigate than one that grows as data loads), and
+// clicking one swaps the visible section and loads it if it has not been
+// opened for the current period/filters yet.
 function renderSecNav() {
   const ul = document.getElementById('secnav');
-  const secs = [...document.querySelectorAll('[data-sec]')].filter((el) => !el.hidden && el.offsetParent !== null);
-  ul.innerHTML = secs.map((el) => `<li><a href="#${el.dataset.sec}" data-target="${el.dataset.sec}">${te(SEC_LABEL[el.dataset.sec] || el.dataset.sec)}</a></li>`).join('');
+  ul.innerHTML = SECTION_ORDER
+    .map((sec) => `<li><a href="#${sec}" data-target="${sec}"${sec === activeSec ? ' class="active"' : ''}>${te(SEC_LABEL[sec] || sec)}</a></li>`)
+    .join('');
   ul.querySelectorAll('a').forEach((a) => a.addEventListener('click', (e) => {
     e.preventDefault();
-    const target = document.querySelector(`[data-sec="${a.dataset.target}"]`);
-    if (target) { target.scrollIntoView({ behavior: 'smooth', block: 'start' }); history.replaceState(null, '', '#' + a.dataset.target); }
+    showSection(a.dataset.target);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }));
-  updateSecNav();
 }
-function updateSecNav() {
-  const secs = [...document.querySelectorAll('[data-sec]')].filter((el) => !el.hidden && el.offsetParent !== null);
-  const line = 55 + 48 + 20; // header + nav + slack
-  let current = secs[0];
-  for (const el of secs) { if (el.getBoundingClientRect().top <= line) current = el; }
-  document.querySelectorAll('#secnav a').forEach((a) => a.classList.toggle('active', current && a.dataset.target === current.dataset.sec));
-}
-let secNavTick = false;
-window.addEventListener('scroll', () => { if (!secNavTick) { secNavTick = true; requestAnimationFrame(() => { updateSecNav(); secNavTick = false; }); } }, { passive: true });
-renderSecNav();
+window.addEventListener('hashchange', () => showSection(location.hash.slice(1), { push: false }));
 // load the site meta (name, domain, shadow_until) before the first render so the
 // header and shadow banner are correct on first paint
 loadBrand();
@@ -1954,13 +2089,16 @@ document.addEventListener('pvuv:lang', () => {
   renderFilters();
   renderFunnelSteps();
   setTitle();
-  load();
+  load();          // reloads the header + whichever section is open
   pollRealtime();
   loadAnomalies();
-  loadAiReport();
 });
 
-(async () => { await loadSiteName(); load(); pollRealtime(); loadAnomalies(); loadAiReport(); })();
+(async () => {
+  const deep = location.hash.slice(1);
+  if (SECTION_LOADERS[deep]) activeSec = deep;   // honour a shared #section link
+  await loadSiteName(); load(); pollRealtime(); loadAnomalies();
+})();
 setInterval(pollRealtime, 15000);
 </script>
 </body>

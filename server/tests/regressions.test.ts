@@ -171,7 +171,7 @@ test("ledger-free imports accept retained partitions or no raw data and reject i
     await promisify(execFile)(process.execPath, ["dist/server/import.mjs", source], { env: { ...process.env, SQLITE_PATH: target } });
     const restored = connect(target);
     try {
-      assert.equal((await restored.all("SELECT * FROM d1_migrations")).length, 21);
+      assert.equal((await restored.all("SELECT * FROM d1_migrations")).length, 22);
       assert.equal(await restored.prepare("SELECT name FROM sqlite_master WHERE name='events_202607'").first(), null);
       if (name !== "empty") assert.ok(await restored.prepare("SELECT name FROM sqlite_master WHERE name='events_202608'").first());
     } finally { await restored.close(); }
