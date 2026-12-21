@@ -14,9 +14,9 @@ the current `wrangler.toml` files.
 | Ingest + fast verdict | `https://in.example.com/in`, `/v` | `workers/ingest` |
 | Queue consumer | (no route — consumes `pvuv-ingest`) | `workers/consumer` |
 | Query API | `https://api.example.com/v1/...` | `workers/api` |
-| Console (dashboards) | `https://example.com/` | `workers/console` |
+| Console (dashboards) | `https://analytics.example.com/` | `workers/console` |
 | Scheduled rollups + daily anti-fraud/anomaly analysis | (no route — cron triggers) | `workers/cron` |
-| SDK `f.js` | `https://example.com/f.js` (M1; see step 8) | served by console |
+| SDK `f.js` | `https://analytics.example.com/f.js` (see step 8) | served by console |
 
 ---
 
@@ -27,7 +27,7 @@ the current `wrangler.toml` files.
   D1, KV, and Workers usage itself fit comfortably in included quotas for small/medium sites.
 - A **domain added to Cloudflare** (its DNS zone must be on your account) for
   the routes `in.<domain>`, `api.<domain>`, and the console host.
-- **Node.js 18+** and npm.
+- **Node.js 22+** and npm (wrangler 4 requires Node 22 or newer).
 - Log in once: `npx wrangler login`, then note your account id from
   `npx wrangler whoami`.
 
@@ -78,13 +78,18 @@ Non-interactive:
 
 ```bash
 npm run setup -- --domain example.com --admin you@example.com \
-  [--console-host example.com] [--ingest-host in.example.com] [--api-host api.example.com]
+  [--console-host analytics.example.com] [--ingest-host in.example.com] [--api-host api.example.com]
 ```
 
 Your domain is asked for once and written everywhere it is needed; DNS records
 and certificates are provisioned during deploy (Custom Domains, see step 5).
 Afterwards, complete the one step it cannot do for you: **OAuth login** (its own
 section further down).
+
+Two optional pieces setup does **not** do: it does not set the `API_TOKEN`
+secret (only needed for the external ranking API — `npx wrangler secret put
+API_TOKEN -c workers/api/wrangler.toml`), and it does not configure or deploy the
+optional `workers/proxy` (see *First-party reverse proxy*).
 
 The rest of this guide is the manual equivalent — follow it if you want to
 understand each step, or if setup fails partway and you'd rather finish by hand.
@@ -150,9 +155,11 @@ Each worker owns one hostname, declared as a Cloudflare **Custom Domain**:
 
 - `workers/ingest/wrangler.toml` → `{ pattern = "in.example.com", custom_domain = true }`
 - `workers/api/wrangler.toml` → `{ pattern = "api.example.com", custom_domain = true }`
-- `workers/console/wrangler.toml` → `{ pattern = "example.com", custom_domain = true }`
-  (or a subdomain like `analytics.example.com` — then adjust the embed snippet's
-  `data-api`, see step 9)
+- `workers/console/wrangler.toml` → `{ pattern = "analytics.example.com", custom_domain = true }`
+  (or the apex `example.com` if you deploy there)
+- `workers/console/wrangler.toml` `[vars] INGEST_HOST` → your ingest host
+  (e.g. `in.example.com`); the console builds every embed snippet's `data-api`
+  from it
 - `workers/console/wrangler.toml` `[vars] ADMIN_EMAILS` → your admin email(s),
   comma-separated. This build is **single-tenant**: everyone listed shares one
   site list (your own sites); anyone else is refused. Login is OAuth-only —
@@ -218,30 +225,29 @@ npx wrangler secret put GOOGLE_CLIENT_SECRET -c workers/console/wrangler.toml
 npm run deploy:console   # builds f.js (~6.5 KB gzipped) into the console assets first
 ```
 
-`f.js` is now served at `https://example.com/f.js`.
+`f.js` is now served at `https://analytics.example.com/f.js`.
 
-> **Note (M1).** The reference architecture serves the SDK from an isolated
-> `js.` subdomain so that ad-blocker listings of exposed hosts never touch
-> your dashboards (PROJECT_PLAN.md §1). Serving it from the console apex is
-> the simple M1 path; moving it to `js.<domain>` (Workers Static Assets or
-> R2) or a first-party reverse proxy (§12) needs no code changes later.
+> **Note.** The SDK is served by the console worker. To keep your dashboard
+> host off ad-blocker lists (PROJECT_PLAN.md §1) you can instead serve `f.js`
+> from a separate `js.<domain>` (Workers Static Assets or R2), or first-party
+> through `workers/proxy` — see *First-party reverse proxy* below.
 
 ## 9. Register your first site
 
-1. Open `https://example.com/login.html`, sign in with Google or GitHub
+1. Open `https://analytics.example.com/login.html`, sign in with Google or GitHub
    (the email must be in `ADMIN_EMAILS`).
 2. Click **New site**: name, the domain(s) the site runs on
    (e.g. `blog.example.org, www.blog.example.org`), adguard mode, optional
    AdSense client id, and the **timezone**. All stats (today / this month /
    daily rollups) are aggregated by this timezone's calendar day. It defaults
-   to your account default (set it under the ⚙ gear → *Default timezone*) and
+   to your account default (set it under ⚙ Settings → *Default timezone for new sites*) and
    **cannot be changed after the site is created** — pick the one you want to
    report in. Owners in any timezone can measure sites in any timezone; the
    choice only affects how days are drawn.
 3. Copy the embed snippet it prints. It looks like:
 
 ```html
-<script defer src="https://example.com/f.js"
+<script defer src="https://analytics.example.com/f.js"
         data-site="Ab3xK9pQ"
         data-api="https://in.example.com"
         data-adguard="balanced"
@@ -290,7 +296,7 @@ that `POST /in` returns **204**. Data timeline:
 - **Within the hour**: metric cards / charts / breakdowns fill in — they read
   the pre-aggregated rollups, which the cron worker recomputes at `:05` every
   hour.
-- **Next day**: the daily job (03:30) produces population-cluster blocks,
+- **Next day**: the daily job (03:30 UTC) produces population-cluster blocks,
   baseline + distribution anomalies (the dashboard's *Recent anomalies* strip),
   and purges raw data past the retention window.
 
@@ -308,6 +314,27 @@ All thresholds are read from your config (`[population]`, `[anomaly]`,
 `[distribution]`, `[retention]` in `config.example.toml` / `config.local.toml`),
 never hardcoded — so regenerate the config (`npm run config:gen`) and redeploy
 `cron` after any tuning.
+
+> **Never edit these triggers in the Cloudflare dashboard.** Its cron editor is
+> an "every N minutes/hours" builder that cannot express *daily at a fixed
+> time*, so merely **opening** the `30 3 * * *` trigger and saving rewrites it
+> to the nearest preset it can represent. Wrangler does not reconcile that back,
+> and the worker dispatches on the exact schedule string — so the daily job then
+> never runs, with **no error and no log**. This happened on the reference
+> deployment and went unnoticed for seven weeks: the daily batch's watermark
+> stayed frozen, `cluster_flags` stayed empty, and every population/cluster
+> detector was dormant the whole time.
+>
+> Two safeguards now exist, but neither replaces the rule above. A schedule that
+> matches no handler is logged loudly (`cron: NOTHING RAN — fired with
+> schedule …`), and if the daily batch's watermark has not moved for over a day
+> the **hourly** job runs it instead, so a drifted trigger costs you at most an
+> hour rather than weeks.
+>
+> To change a schedule, edit `workers/cron/wrangler.toml` and redeploy. To
+> recover one that has already drifted: delete **both** triggers in the
+> dashboard, then `npm run deploy:cron` to let wrangler recreate them. Confirm
+> the dashboard then reads *At 03:30* and *At 5 minutes past the hour*.
 
 ## Storage & retention (keep D1 small)
 
@@ -372,9 +399,11 @@ the panel shows — the rollups already cover any range for the charts.
   selected range, timezone and ad-guard mode; the clean-traffic ranking
   across your sites; ⚙ Settings (branding, default timezone, AI reports,
   API tokens, crawler directory, Cloudflare edge requests, storage).
-- **Dashboard** — sticky section nav (Overview · Trend · Sources · Audience ·
-  Web Vitals · Campaigns · Goals · Funnel · Traffic quality · Ad protection ·
-  Suspicious · AI report). Click any row (source, page, country, device, UTM)
+- **Dashboard** — a tab bar (Overview · Sources · Audience · Campaigns ·
+  Funnel · Goals · Web Vitals · Traffic quality · Ad protection · Suspicious ·
+  AI report). Each tab loads its data the first time it is opened, and
+  `#section` links open that tab. The KPI cards, alerts, anomalies strip and
+  realtime count stay above the tabs; the trend chart is in Overview. Click any row (source, page, country, device, UTM)
   to filter the whole dashboard; sources are folded per platform (all Google
   hosts read as one "Google" row). Channels (GA4-style grouping), Core Web
   Vitals from clean traffic, goals with conversion-timing distribution, and
@@ -395,6 +424,21 @@ the panel shows — the rollups already cover any range for the charts.
   dwell, scroll depth, clicked elements, JS errors, rage/dead clicks, plus
   custom events, forms and outbound clicks. Times are shown in the site's
   timezone.
+- **Ad protection** — a per-tier estimate of what enforcement would do:
+  block rate, blocked pageviews, and an estimated false-positive rate. The
+  tiers are stored as `loose` / `balanced` / `strict` but are *displayed* by
+  what they block, in ascending strength — "loose" blocks everything that is
+  not clean, which is **more** than "balanced", and reading the three words in
+  order gives you the opposite of the truth. The false-positive estimate is the
+  share of blocked traffic that showed **pointer or keyboard** input; scrolling
+  deliberately does not count, because a headless scraper scrolls to trigger
+  lazy-loading. Shadow mode records without blocking so you can read these
+  numbers before committing.
+- **"Non-bot" columns** — `Non-bot PV` / `Non-bot visitors` count everything
+  whose verdict is not `bot` or `crawler`, which **includes `suspect`**. They
+  are not the strictly-clean count, and on a site under attack the two can
+  differ by 3×. The *Traffic quality* section shows the four verdicts
+  separately.
 - **Share link** — a read-only public dashboard (aggregates only, no
   visitor-level data) with a rotatable token.
 - **Self-check** — `/health.html`, walks the whole deployment end to end.
@@ -441,15 +485,15 @@ Redeploy the console after changing `[vars]`; secrets take effect immediately.
 
 Your deployment's `/` is a public landing page. Three tiers, no forking needed:
 
-1. **Name + description (no code).** Console → sign in → *Homepage settings*:
-   set your site name and description; the default page renders them
+1. **Name + description (no code).** Console → ⚙ Settings → *Site & branding*:
+   set the brand name and description (plus optional logos/favicon); the default page renders them
    (server-side, also in `<title>` and `<meta name="description">`).
 2. **Fully custom page.** Create `workers/console/public/home.html` with any
    HTML you like and redeploy the console — it replaces the default homepage
    entirely and is served **verbatim** (nothing is injected). The file is
    **gitignored**, so your landing copy never enters the public repo and
-   `git pull` never conflicts. This is also how the official pvuv.ai homepage
-   is expected to work.
+   `git pull` never conflicts. The official pvuv.ai homepage
+   works this way.
 3. **Default.** Do nothing and you get the minimal shipped page.
 
 The shipped default page carries a small optional "Powered by pvuv.ai" footer
@@ -467,9 +511,12 @@ you can serve `f.js` and the reporting endpoints as **first-party** requests on
 the measured site's own domain via `workers/proxy` (§12). It is NOT part of
 `npm run deploy:all` — deploy it separately.
 
-1. Edit `workers/proxy/wrangler.toml`: set the `route` to a path prefix on your
-   measured domain (e.g. `example.com/_pv/*`), and the `[vars]` `UPSTREAM_INGEST`
-   / `UPSTREAM_ASSETS` to your ingest host and console.
+1. Edit `workers/proxy/wrangler.toml` (`npm run setup` does not touch this file):
+   - `account_id` → your account id (it still says `PLACEHOLDER_ACCOUNT_ID`);
+   - the route `pattern` + `zone_name` → a path prefix on your measured domain and
+     its zone (e.g. `example.com/_pv/*` and `example.com`);
+   - `[vars] PROXY_PREFIX` → the same prefix (e.g. `/_pv`);
+   - `[vars] UPSTREAM_INGEST` / `UPSTREAM_ASSETS` → your ingest host and console host.
 2. Share a secret between the proxy and ingest so ingest trusts the forwarded
    client context (real IP/ASN/geo) — without it a proxied request would look
    like it came from Cloudflare and mis-score:
@@ -485,14 +532,14 @@ the measured site's own domain via `workers/proxy` (§12). It is NOT part of
            data-site="Ab3xK9pQ" data-api="https://example.com/_pv"></script>
    ```
 
-The proxy forwards the real client IP/ASN/timezone/geo as signed `x-pv-*`
-headers; ingest trusts them ONLY when `x-pv-proxy` matches `PROXY_TOKEN`, so a
+The proxy forwards the real client IP/ASN/timezone/geo as `x-pv-*` headers,
+authenticated by a shared `x-pv-proxy` token; ingest trusts them ONLY when `x-pv-proxy` matches `PROXY_TOKEN`, so a
 direct client can't spoof its IP. If `PROXY_TOKEN` is unset on ingest, forwarded
 headers are ignored (direct embed keeps working unchanged).
 
 ## AI analysis reports (optional)
 
-Each site's dashboard has an **AI report** panel that turns a factual traffic
+Each site's dashboard has an **AI report** tab that turns a factual traffic
 snapshot into a written summary. It works with **any OpenAI-compatible endpoint**
 (OpenAI, DeepSeek, OpenRouter, a local vLLM/Ollama, …) or the **Anthropic
 (Claude)** API — you choose, so no provider is baked in.
@@ -610,7 +657,8 @@ Notes:
 ## External ranking / scoring API (optional)
 
 An external ranking system can pull a cross-site, clean-traffic leaderboard in
-one call, authorized with the server-side `API_TOKEN` you set in step 7:
+one call, authorized with the server-side `API_TOKEN` from step 7 (`npm run setup`
+does not set it — add it by hand):
 
 ```bash
 curl -H "Authorization: Bearer $API_TOKEN" \
@@ -620,8 +668,8 @@ curl -H "Authorization: Bearer $API_TOKEN" \
 It returns each active site's clean (bot/crawler/suspect-excluded) pageviews
 split into **internal** (mutual visits from your other sites) and **external**
 traffic; the default `score` is external clean pageviews, so mutual visits can't
-inflate a ranking. Owners also see this as a *Site ranking* table on the console
-home page. See [`PROJECT_PLAN.md` §14](./PROJECT_PLAN.md).
+inflate a ranking. Owners also see this as the *Site ranking · clean traffic* table on
+the console's Sites page. See [`PROJECT_PLAN.md` §14](./PROJECT_PLAN.md).
 
 ## Troubleshooting
 
@@ -632,16 +680,20 @@ home page. See [`PROJECT_PLAN.md` §14](./PROJECT_PLAN.md).
 | `/in` returns 403 | Request has no `Origin`/`Referer` header (server-to-server calls are rejected) |
 | Cards empty, drill-down has data | Rollups run hourly at `:05` — wait for the next run |
 | Can't sign in / "not an admin" | your email isn't in `ADMIN_EMAILS`, or no OAuth provider is configured |
-| API returns 401 | Missing/wrong `Authorization: Bearer <API_TOKEN>` or console session cookie |
+| API returns 401 / 403 | 401: missing or revoked personal API token (`pvuv_…`, ⚙ Settings → API tokens), wrong `API_TOKEN`, or no console session. 403: a site-scoped token was used for another site |
 | Queue errors on deploy | Queues need the Workers Paid plan; both `pvuv-ingest` and `pvuv-ingest-dlq` must exist |
 | "AI is not configured" | Set provider + model + API key under ⚙ Settings → AI analysis reports (or the `AI_API_KEY` secret) |
 | AI report "LLM request failed (401/404)" | Wrong API key, base URL, or model name for the chosen provider — recheck the AI settings |
 | New bot signals never fire | Config not regenerated before deploy — run `npm run config:gen` (or `npm install`) then redeploy `ingest`/`cron` |
 | Funnel numbers lower than expected | Funnels count CLEAN traffic only (bots and crawlers are excluded, as they are for goals and revenue) — the *Traffic quality* section shows how much that removes |
 | Funnel drops show no behaviour chips | The friction signals need the behaviour columns (migration 0017) and a rebuilt `f.js`; a partition older than that reports the funnel without them |
-| Anomaly / distribution strip empty | The daily job runs at 03:30 site-local-ish (UTC cron); needs a few days of baseline before it flags |
+| Anomaly / distribution strip empty | The daily job runs at 03:30 UTC; needs a few days of baseline before it flags |
 | Dashboard stays on "Waiting for the first visit" | No event has reached D1 for that site: wrong `data-api`, page `Origin` not in the site's domains, or the consumer isn't deployed — the self-check pins it down |
 | Ranking shows `—` for External / Internal | Those two columns come from `rollup_source_daily`, filled by the hourly job — check back after `:05` |
+| Daily job never runs: `cluster_flags` empty, `batch_wm_*` frozen | The worker's Cron Triggers have drifted from `wrangler.toml` — see the warning under *Scheduled jobs*. Check `SELECT key, value FROM instance_settings WHERE key LIKE 'batch_wm%'`; if the timestamp is stale the hourly job will self-heal within the hour, but fix the trigger |
+| Cron log says `NOTHING RAN — fired with schedule …` | Same cause, now reported explicitly: that schedule matches no handler. Delete both triggers in the dashboard and `npm run deploy:cron` |
+| Ad-protection false-positive rate looks impossibly high | Reading a period from before the pointer split (migration 0021). Rows written earlier fall back to the old any-interaction bit, which counted scrolling — and scrapers scroll. Look at a period that starts after the deploy |
+| Every visitor suddenly looks like a no-interaction bot | Should not happen: `had_pointer` is NULL for loaders that predate the split and NULL is treated as *unknown*, never as *no pointer*. If you see it, check that migration 0021 ran before the workers were deployed |
 | D1 database keeps growing / approaching 10 GB | Raw `events_YYYYMM` rows (bot traffic + behavior heartbeats). Lower `[retention]` windows, redeploy `cron` + `console`, then ⚙ Settings → Storage → *Run purge now* — see *Storage & retention* |
 
 ## Local development
@@ -713,24 +765,55 @@ npm run deploy:all            # ingest + consumer + api + console (rebuilds f.js
 npm run deploy:proxy          # ONLY if you use the first-party reverse proxy
 ```
 
-Notes for this release:
+Upgrading a pre-0.1.0 deployment (fresh installs get all 21 migrations in step 6
+and can skip this list):
 
-- **Migrations 0016–0020** (channel + web vitals + public token, behavior
-  signal columns, transport fingerprint, saved funnels, and dropping two
-  never-read `visitor_profiles` indexes) apply with the command above; the
-  consumer and hourly cron also self-heal older monthly partitions, so no
-  manual `ALTER TABLE` is needed.
-- **Retention got three new windows** (`pulse_events_days`, `bot_events_days`,
+- **Run the migrations BEFORE deploying the workers.** This is the one step
+  whose order matters. Event partitions repair themselves (the consumer and the
+  hourly cron add missing columns on the fly), but `sessions.had_pointer` comes
+  only from migration 0021 — deploy the consumer first and every session write
+  fails until the migration lands.
+- **Migrations 0016–0021** apply with the command above: channel + web vitals +
+  public token, behavior-signal columns, transport fingerprint, saved funnels,
+  dropping two never-read `visitor_profiles` indexes, and the pointer/scroll
+  split. No manual `ALTER TABLE` is needed for older monthly partitions.
+- **Interaction is now two signals, not one.** `had_interaction` fired on any of
+  mousemove / touchstart / scroll / keydown — and a scroll costs a headless
+  scraper nothing, since they scroll to trigger lazy-loading. Measured across 11
+  production sites, 12–56% of *bot*-verdicted sessions carried "interaction",
+  while crawler-verdicted sessions (which never execute JS) sat near 0%; on the
+  worst-hit site the suspect bucket appeared *more* engaged than the clean one.
+  `had_pointer` now carries pointer/keyboard only, and the zero-interaction flag
+  plus the ad-guard false-positive estimate read it. Expect the estimate to drop
+  sharply and the *balanced* tier's block rate to rise — on the reference site,
+  balanced went from blocking 57% at an apparent 28% false-positive rate to
+  blocking 85% at 0.5%.
+- **Rebuild and recopy `f.js`.** The pointer signal comes from the loader; until
+  it rolls over (see below) `had_pointer` is NULL, which readers treat as
+  *unknown* and fall back to the old bit. Nothing misfires during the window.
+- **New detection signals.** `UNIDENTIFIED_DESKTOP` (a desktop device whose UA
+  names no known browser family *and* no identifiable OS — 0.1% of healthy
+  traffic across 10 sites, 29.9% on a site under a scraping campaign) and a
+  one-shot farm detector that clusters on /24, ASN and transport fingerprint
+  without needing a fingerprint or a pre-existing bot label. Both are governed
+  by `config.example.toml`; copy the new `[weights] unidentified_desktop` and
+  `[population] oneshot_*` keys into your `config.local.toml` to tune them.
+- **Session dwell is clamped to one day.** A backgrounded tab kept sending
+  `page_pulse`, which refreshed `last_active_at` so the session never idled out;
+  production held single sessions of 4.3 and 7.4 days, dragging one site's mean
+  dwell to 35 minutes against a 4-minute visit duration. New writes are clamped.
+  To fix history: `UPDATE sessions SET duration_ms = 86400000 WHERE duration_ms > 86400000;`
+- **Retention has three windows** (`pulse_events_days`, `bot_events_days`,
   `profiles_idle_days`). Copy them into your `config.local.toml` from
-  `config.example.toml`; until you do, the shipped defaults apply.
-- **Redeploy `cron`.** The hourly rollup's two heaviest statements were
-  rewritten (a per-page correlated subquery became one set-based pass, and a
-  session lookup that scanned a site's whole history is now bounded to the
-  window). On the reference deployment those two accounted for ~72% of all
-  database time; the results are unchanged, so no backfill is needed.
-- **The SDK grew** (behavior heartbeats, web vitals, form/error signals):
-  rebuild and recopy `f.js` as shown — old loaders keep working, they just
-  report less.
+  `config.example.toml`; until you do, the shipped defaults apply. The purge is
+  batched, so a database that has gone untrimmed for months comes down over
+  several daily runs rather than all at once.
+- **Redeploy every worker.** Four rounds of database-cost work landed across
+  `cron`, `api` and `console`: the hourly rollup's two heaviest statements
+  (~72% of all database time), two write-only indexes and a settled day being
+  recomputed hourly, the daily job's window scans getting a usable index
+  (`SCAN` → `SEARCH`, one statement was 12.2s), and the dashboard's realtime
+  pair collapsing into a single scan. Results are unchanged; no backfill.
 
 Two things people miss:
 
